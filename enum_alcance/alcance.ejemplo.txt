@@ -1,0 +1,9 @@
+# Plantilla de alcance: una entrada por linea; '#' comenta.
+# IP suelta
+192.0.2.10
+# CIDR
+192.0.2.0/28
+# Rango del ultimo octeto
+198.51.100.1-20
+# Hostname: se resuelve y solo se escanea si su IP esta dentro de lo declarado (o con -H)
+app.ejemplo.test

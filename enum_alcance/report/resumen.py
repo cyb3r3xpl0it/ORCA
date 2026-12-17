@@ -1,0 +1,188 @@
+"""Resumen general y hallazgos candidatos (requieren validacion manual)."""
+import datetime
+import json
+import os
+import re
+
+from common import D, DEFAULT_MARK, gnmap_ports, rd, rl, write_text
+from web import web_rows
+
+
+class Hallazgos:
+    def __init__(self):
+        self.cat = {}
+
+    def add(self, cat, txt):
+        self.cat.setdefault(cat, []).append(txt)
+
+
+def port_blocks(p):
+    """Salida NSE de un .nmap agrupada por 'puerto/proto' abierto."""
+    blocks, cur = {}, None
+    for line in rd(p).splitlines():
+        m = re.match(r"^(\d+)/(tcp|udp)\s+open", line)
+        if m:
+            cur = f"{m.group(1)}/{m.group(2)}"
+            blocks[cur] = []
+            continue
+        if re.match(r"^\S", line) and not line.startswith("|"):
+            cur = None
+        if cur:
+            blocks[cur].append(line)
+    return {k: "\n".join(v) for k, v in blocks.items()}
+
+
+def _nse(h, ip, sd):
+    bl = port_blocks(D(sd, "nmap_tcp_svc.nmap"))
+    bl.update(port_blocks(D(sd, "nmap_udp_svc.nmap")))
+    full = rd(D(sd, "nmap_tcp_svc.nmap")) + rd(D(sd, "nmap_udp_svc.nmap"))
+    st, _ = gnmap_ports(D(sd, "nmap_tcp_svc.gnmap"))
+    for po, _pr, sv, ve in st:
+        if sv in ("ftp", "telnet") or sv.startswith("vnc"):
+            h.add("Servicios con protocolo en claro", f"{ip}:{po} {sv} {ve}")
+    for k, b in bl.items():
+        if "ssh2-enum-algos" in b:
+            weak = sorted(set(re.findall(
+                r"(diffie-hellman-group1-sha1|diffie-hellman-group14-sha1|diffie-hellman-group-exchange-sha1"
+                r"|\S+-cbc|arcfour\S*|hmac-md5\S*|hmac-sha1\S*|3des\S*)", b)))
+            if weak:
+                h.add("SSH: algoritmos débiles", f"{ip}:{k} -> {', '.join(weak)}")
+        if "sshv1" in b and "Server supports SSHv1" in b:
+            h.add("SSH: soporta SSHv1", f"{ip}:{k}")
+        if "rdp-enum-encryption" in b:
+            if re.search(r"(Native RDP|SSL):\s*SUCCESS", b):
+                h.add("RDP: NLA no forzado", f"{ip}:{k}")
+            if re.search(r"(40|56)-bit RC4:\s*SUCCESS", b):
+                h.add("RDP: cifrado débil", f"{ip}:{k}")
+        if "Anonymous FTP login allowed" in b:
+            h.add("FTP anónimo permitido", f"{ip}:{k}")
+        if "Recursion appears to be enabled" in b:
+            h.add("DNS: recursión abierta", f"{ip}:{k}")
+        if re.search(r"ssl-heartbleed.*?VULNERABLE", b, re.S):
+            h.add("TLS: Heartbleed", f"{ip}:{k}")
+        if re.search(r"ssl-ccs-injection.*?VULNERABLE", b, re.S):
+            h.add("TLS: CCS injection", f"{ip}:{k}")
+        if re.search(r"ssl-poodle.*?VULNERABLE", b, re.S):
+            h.add("TLS: POODLE", f"{ip}:{k}")
+        if re.search(r"http-trace.*?TRACE is enabled", b, re.S):
+            h.add("HTTP: TRACE habilitado (nmap)", f"{ip}:{k}")
+    if re.search(r"Message signing enabled but not required|message_signing: disabled", full):
+        h.add("SMB: firma no requerida", ip)
+    if "SMBv1" in full or "NT LM 0.12" in full:
+        h.add("SMB: SMBv1 habilitado", ip)
+    if re.search(r"smb-vuln-ms17-010.*?VULNERABLE", full, re.S):
+        h.add("SMB: MS17-010", ip)
+
+
+def _extras(h, ip, sd):
+    if "Anonymous login successful" in rd(D(sd, "smb_null_shares.txt")):
+        h.add("SMB: sesión nula", ip)
+    for line in rl(D(sd, "snmp_onesixtyone.txt")):
+        if "[" in line:
+            h.add("SNMP: comunidad por defecto", line)
+    for f in sorted(os.listdir(sd)):
+        if f.startswith("ssh-audit_"):
+            fails = sorted(set(re.findall(r"\(\w+\)\s+(\S+)\s+--\s+\[fail\]", rd(D(sd, f)))))
+            if fails:
+                h.add("SSH: algoritmos débiles (ssh-audit)", f"{ip}:{f[10:-4]} -> {', '.join(fails)}")
+
+
+def _tls(h, ip, sd, now):
+    td = D(sd, "tls")
+    if not os.path.isdir(td):
+        return
+    for f in sorted(os.listdir(td)):
+        if not f.startswith("sslscan_"):
+            continue
+        t = rd(D(td, f))
+        ep = f"{ip}:{f[8:-4]}"
+        pr = re.findall(r"(?m)^(SSLv2|SSLv3|TLSv1\.0|TLSv1\.1)\s+enabled", t)
+        if pr:
+            h.add("TLS: protocolos obsoletos", f"{ep} -> {', '.join(pr)}")
+        wc = sorted(set(m[1] for m in re.findall(r"(?m)^(Accepted|Preferred)\s+\S+\s+\d+\s+bits\s+(\S+)", t)
+                        if re.search(r"RC4|DES|NULL|EXP|anon|MD5", m[1])))
+        if wc:
+            h.add("TLS: cifrados débiles", f"{ep} -> {', '.join(wc)}")
+        na = re.search(r"Not valid after:\s+(.+?GMT)", t)
+        if na:
+            try:
+                dt = datetime.datetime.strptime(re.sub(r"\s+", " ", na.group(1)), "%b %d %H:%M:%S %Y GMT")
+                if dt < now:
+                    h.add("TLS: certificado expirado", f"{ep} -> {na.group(1)}")
+            except ValueError:
+                pass
+        su = re.search(r"(?m)^Subject:\s+(.+)$", t)
+        iu = re.search(r"(?m)^Issuer:\s+(.+)$", t)
+        if su and iu and su.group(1).strip() == iu.group(1).strip():
+            h.add("TLS: certificado autofirmado", f"{ep} -> {su.group(1).strip()}")
+        if re.search(r"sha1WithRSA|md5WithRSA", t):
+            h.add("TLS: firma de certificado débil", ep)
+        kb = re.search(r"RSA Key Strength:\s+(\d+)", t)
+        if kb and int(kb.group(1)) < 2048:
+            h.add("TLS: llave RSA < 2048", f"{ep} -> {kb.group(1)}")
+
+
+def _web(h, web):
+    hm = {}
+    for w in web:
+        if w["TRACE"].startswith("REFLEJADO"):
+            h.add("HTTP: TRACE refleja la petición", w["URL"])
+        if re.search(r"\b(PUT|DELETE|PROPFIND|MOVE|COPY)\b", w["Allow (OPTIONS)"]):
+            h.add("HTTP: métodos riesgosos en Allow", f"{w['URL']} -> {w['Allow (OPTIONS)']}")
+        if re.search(r"\d", w["Server"] + w["X-Powered-By"]):
+            h.add("HTTP: divulgación de versión", f"{w['URL']} -> {w['Server']} {w['X-Powered-By']}".strip())
+        if w["Cookies"]:
+            h.add("HTTP: cookies sin atributos de seguridad", f"{w['URL']} -> {w['Cookies']}")
+        if w["Esquema"] == "http":
+            h.add("Servicios con protocolo en claro", f"{w['URL']} (HTTP sin TLS)")
+        for hd in [x.strip() for x in w["Headers faltantes"].split(",") if x.strip()]:
+            hm.setdefault(hd, []).append(w["URL"])
+    for hd, us in sorted(hm.items()):
+        h.add("HTTP: encabezados de seguridad ausentes", f"{hd}: {len(us)} URL(s) -> {', '.join(us)}")
+
+
+def _nuclei(h, out, ips):
+    sev = {}
+    for ip in ips:
+        try:
+            data = json.loads(rd(D(out, "05_nuclei", ip, "nuclei.json")) or "[]")
+        except ValueError:
+            data = []
+        for r in data:
+            s = r.get("info", {}).get("severity", "unknown")
+            sev[s] = sev.get(s, 0) + 1
+            if s != "info":
+                h.add(f"nuclei [{s}]", f"{r.get('matched-at', r.get('host', ''))} -> {r.get('template-id', '')} ({r.get('info', {}).get('name', '')})")
+    return sev
+
+
+def resumen(out, mark=DEFAULT_MARK):
+    ips = rl(D(out, "00_alcance", "ips.txt"))
+    noalc = rl(D(out, "01_descubrimiento", "no_alcanzables.txt"))
+    h = Hallazgos()
+    # fechas de certificados en UTC sin zona, como las entrega sslscan
+    now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+    for ip in ips:
+        sd = D(out, "03_servicios", ip)
+        if not os.path.isdir(sd):
+            continue
+        _nse(h, ip, sd)
+        _extras(h, ip, sd)
+        _tls(h, ip, sd, now)
+    web = web_rows(out, mark)
+    _web(h, web)
+    sev = _nuclei(h, out, ips)
+
+    L = [f"RESUMEN DE ENUMERACION  {datetime.datetime.now():%Y-%m-%d %H:%M}", "=" * 70,
+         f"IPs en alcance: {len(ips)}", f"No alcanzadas (ni ping ni TCP sweep): {len(noalc)}"]
+    L += [f"   - {x}" for x in noalc]
+    L += [f"Servicios web: {len(web)}", "nuclei por severidad: " + ", ".join(f"{k}={v}" for k, v in sorted(sev.items())), ""]
+    order = sorted(h.cat, key=lambda k: (not k.startswith("nuclei [critical"), not k.startswith("nuclei [high"), k))
+    C = ["HALLAZGOS CANDIDATOS (requieren validación manual antes de reportar)", "=" * 70]
+    for k in order:
+        C.append(f"\n## {k} ({len(h.cat[k])})")
+        C += [f"   - {x}" for x in h.cat[k]]
+    write_text(D(out, "06_resumen", "resumen.txt"), "\n".join(L) + "\n")
+    write_text(D(out, "06_resumen", "hallazgos_candidatos.txt"), "\n".join(C) + "\n")
+    print("\n".join(L))
+    print(f"Categorías de hallazgos candidatos: {len(h.cat)} -> {D(out, '06_resumen', 'hallazgos_candidatos.txt')}")
