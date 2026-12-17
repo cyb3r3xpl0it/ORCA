@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Metadatos de Windows / WSL y editores
+*:Zone.Identifier
+Thumbs.db
+.DS_Store
+*.swp
+.vscode/
+.idea/
+
+# Resultados de escaneo: contienen evidencia y credenciales del cliente. NUNCA subir.
+enum_resultados*/
+recon_salida*/
+*_anterior_*/
+*.gnmap
+*.nmap
+
+# Alcances reales de clientes (usa alcance.ejemplo.txt como plantilla)
+alcance*.txt
+!alcance.ejemplo.txt

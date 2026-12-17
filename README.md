@@ -1,73 +1,54 @@
 <h1 align="center">ORCA</h1>
 
 <p align="center">
-  <img alt="Github top language" src="https://img.shields.io/github/languages/top/{{YOUR_GITHUB_USERNAME}}/orca?color=56BEB8">
-  <img alt="Github language count" src="https://img.shields.io/github/languages/count/{{YOUR_GITHUB_USERNAME}}/orca?color=56BEB8">
-  <img alt="Repository size" src="https://img.shields.io/github/repo-size/{{YOUR_GITHUB_USERNAME}}/orca?color=56BEB8">
-  <img alt="License" src="https://img.shields.io/github/license/{{YOUR_GITHUB_USERNAME}}/orca?color=56BEB8">
+  <img alt="Lenguaje principal" src="https://img.shields.io/github/languages/top/cyb3r3xpl0it/ORCA?color=56BEB8">
+  <img alt="Tamano" src="https://img.shields.io/github/repo-size/cyb3r3xpl0it/ORCA?color=56BEB8">
+  <img alt="Licencia" src="https://img.shields.io/github/license/cyb3r3xpl0it/ORCA?color=56BEB8">
 </p>
 
-<p align="center">
-  <a href="#dart-about">About</a> &#xa0; | &#xa0; 
-  <a href="#sparkles-features">Features</a> &#xa0; | &#xa0;
-  <a href="#rocket-technologies">Technologies</a> &#xa0; | &#xa0;
-  <a href="#white_check_mark-requirements">Requirements</a> &#xa0; | &#xa0;
-  <a href="#checkered_flag-starting">Starting</a> &#xa0; | &#xa0;
-  <a href="#memo-license">License</a> &#xa0; | &#xa0;
-  <a href="https://github.com/{{YOUR_GITHUB_USERNAME}}" target="_blank">Author</a>
-</p>
+Herramientas de reconocimiento y enumeración para pruebas de penetración autorizadas
+(caja negra / red interna o externa).
 
-<br>
+> **Uso autorizado únicamente.** Ejecuta estas herramientas solo contra activos para los que
+> tengas autorización escrita del propietario. Las pruebas de credenciales por defecto pueden
+> bloquear cuentas: desactívalas con `-C` si el cliente lo pide.
 
-## :dart: About ##
+## Contenido
 
-Describe your project
+| Herramienta | Descripción |
+|---|---|
+| [`enum_alcance/`](enum_alcance/) | Enumeración automatizada del alcance: descubrimiento, puertos TCP/UDP, servicios y NSE, pruebas por servicio, web (fuzzing, crawler, cabeceras, capturas, código fuente), credenciales por defecto, nuclei y vulnerabilidades. Genera matrices CSV/HTML y un informe `reporte.html` navegable. Se puede reanudar (`-m continuar`). |
 
-## :sparkles: Features ##
+## Requisitos
 
-:heavy_check_mark: Feature 1;\
-:heavy_check_mark: Feature 2;\
-:heavy_check_mark: Feature 3;
+- Linux (probado en Kali / Debian, también bajo WSL2) y ejecución como `root`.
+- Obligatorias: `nmap`, `curl`, `python3`, `openssl`, coreutils.
+- Opcionales (si faltan, esa prueba se omite con aviso): masscan/rustscan/naabu, httpx, gobuster/ffuf,
+  katana, whatweb, nuclei, hydra/medusa, enum4linux-ng, etc. Lista completa en `enum_alcance/lib/config.sh`.
 
-## :rocket: Technologies ##
-
-The following tools were used in this project:
-
-- [Expo](https://expo.io/)
-- [Node.js](https://nodejs.org/en/)
-- [React](https://pt-br.reactjs.org/)
-- [React Native](https://reactnative.dev/)
-- [TypeScript](https://www.typescriptlang.org/)
-
-## :white_check_mark: Requirements ##
-
-Before starting :checkered_flag:, you need to have [Git](https://git-scm.com) and [Node](https://nodejs.org/en/) installed.
-
-## :checkered_flag: Starting ##
+## Inicio rápido
 
 ```bash
-# Clone this project
-$ git clone https://github.com/{{YOUR_GITHUB_USERNAME}}/orca
+git clone https://github.com/cyb3r3xpl0it/ORCA.git
+cd ORCA/enum_alcance
 
-# Access
-$ cd orca
+./instalar_herramientas.sh -c                  # comprobar herramientas (sin root)
+sudo ./instalar_herramientas.sh                # instalar lo que falte
 
-# Install dependencies
-$ yarn
-
-# Run the project
-$ yarn start
-
-# The server will initialize in the <http://localhost:3000>
+cp alcance.ejemplo.txt alcance.txt             # edita con el alcance autorizado
+sudo ./enum_alcance.sh -t alcance.txt -o recon_salida -m nuevo
+sudo ./enum_alcance.sh -o recon_salida -m continuar   # retomar tras una interrupción
+./enum_alcance.sh -h                           # todas las opciones
 ```
 
-## :memo: License ##
+Abre `recon_salida/reporte.html` para navegar toda la evidencia. Detalles de la estructura,
+fases y cómo añadir pruebas en [`enum_alcance/README.md`](enum_alcance/README.md).
 
-This project is under license from MIT. For more details, see the [LICENSE](LICENSE) file.
+> La carpeta de resultados contiene evidencia y posibles credenciales del cliente: está excluida
+> en `.gitignore`; no la subas al repositorio.
 
+## Licencia
 
-Made with :heart: by <a href="https://github.com/{{YOUR_GITHUB_USERNAME}}" target="_blank">{{YOUR_NAME}}</a>
+MIT. Ver [LICENSE](LICENSE).
 
-&#xa0;
-
-<a href="#top">Back to top</a>
+Hecho por [cyb3r3xpl0it](https://github.com/cyb3r3xpl0it).
