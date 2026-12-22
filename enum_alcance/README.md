@@ -54,3 +54,16 @@ desaparece el campo password o aparece un enlace de logout. Siempre hay que vali
 
 Las herramientas externas se ejecutan siempre con `xrun`/`run_step` para que queden en
 `comandos.log` y `bitacora.txt`, y con `timeout` para que ninguna bloquee el escaneo.
+
+## Tests
+
+Desde la raíz del repo (el CI ejecuta lo mismo en cada PR):
+
+```bash
+python3 -m unittest discover -s enum_alcance/tests -v   # lib/form_parse.py (sin dependencias)
+bats enum_alcance/tests                                  # _expand_scope de 00_alcance.sh
+```
+
+Los tests de bats sustituyen `nmap` y `getent` por funciones con respuestas fijas: no hacen
+DNS ni escanean nada y no necesitan root ni nmap. Si cambias cómo se valida el alcance
+(sobre todo la exclusión de hostnames fuera de rango), añade aquí el caso.
