@@ -66,6 +66,16 @@ def _nse(h, ip, sd):
             h.add("TLS: POODLE", f"{ip}:{k}")
         if re.search(r"http-trace.*?TRACE is enabled", b, re.S):
             h.add("HTTP: TRACE habilitado (nmap)", f"{ip}:{k}")
+        if ("mongodb-databases" in b and re.search(r"name = ", b)
+                and not re.search(r"requires authentication|not authorized|unauthorized", b, re.I)):
+            dbs = re.findall(r"name = (\S+)", b)
+            h.add("MongoDB sin autenticación", f"{ip}:{k} -> bases: {', '.join(dbs[:15])}")
+        if "mysql-empty-password" in b:
+            for u in re.findall(r"(\S+) account has empty password", b):
+                h.add("MySQL: cuenta sin contraseña", f"{ip}:{k} -> {u}")
+        if "ms-sql-empty-password" in b:
+            for u in re.findall(r"(\S+):<empty> => Login Success", b):
+                h.add("MSSQL: cuenta sin contraseña", f"{ip}:{k} -> {u}")
     if re.search(r"Message signing enabled but not required|message_signing: disabled", full):
         h.add("SMB: firma no requerida", ip)
     if "SMBv1" in full or "NT LM 0.12" in full:
@@ -85,6 +95,76 @@ def _extras(h, ip, sd):
             fails = sorted(set(re.findall(r"\(\w+\)\s+(\S+)\s+--\s+\[fail\]", rd(D(sd, f)))))
             if fails:
                 h.add("SSH: algoritmos débiles (ssh-audit)", f"{ip}:{f[10:-4]} -> {', '.join(fails)}")
+
+
+def _http_resp(text):
+    """(codigo, cuerpo) de la ultima respuesta en una salida de curl -i; (None, "") si no hay."""
+    st = list(re.finditer(r"(?m)^HTTP/[\d.]+ (\d{3})", text))
+    if not st:
+        return None, ""
+    # desde la linea de estado: la primera linea en blanco separa cabeceras y cuerpo
+    parts = re.split(r"\r?\n\r?\n", text[st[-1].start():], maxsplit=1)
+    return int(st[-1].group(1)), (parts[1] if len(parts) > 1 else "").strip()
+
+
+def _json(body):
+    try:
+        return json.loads(body)
+    except ValueError:
+        return None
+
+
+def _noauth(h, ip, sd):
+    """Servicios que responden sin credenciales (fase 3c: otros/)."""
+    od = D(sd, "otros")
+    if not os.path.isdir(od):
+        return
+    # --- pruebas HTTP de modules/03e_sin_auth.sh ---
+    for f in sorted(os.listdir(od)):
+        m = re.match(r"noauth_([a-z]+)_(\d+)\.txt$", f)
+        if not m:
+            continue
+        svc, port = m.groups()
+        ep = f"{ip}:{port}"
+        text = rd(D(od, f))
+        code, body = _http_resp(text)
+        data = _json(body) if code == 200 else None
+        if svc == "elasticsearch" and isinstance(data, dict) and "cluster_name" in data:
+            ver = data.get("version", {}).get("number", "?")
+            icode, ibody = _http_resp(rd(D(od, f"noauth_elasticsearch_{port}_indices.txt")))
+            idx = len(ibody.splitlines()) if icode == 200 else "?"
+            h.add("Elasticsearch sin autenticación", f"{ep} -> versión {ver}, {idx} índice(s)")
+        elif svc == "docker" and isinstance(data, dict) and "ApiVersion" in data:
+            h.add("Docker API sin autenticación (control del host)", f"{ep} -> Docker {data.get('Version', '?')}")
+        elif svc == "kubelet" and isinstance(data, dict) and "items" in data:
+            h.add("Kubelet: acceso anónimo (permite ejecutar en pods)",
+                  f"{ep} -> {len(data.get('items') or [])} pod(s) visibles")
+        elif svc == "kubernetes" and isinstance(data, dict) and data.get("kind") == "NamespaceList":
+            names = [i.get("metadata", {}).get("name", "?") for i in data.get("items") or []]
+            h.add("API de Kubernetes: lectura anónima", f"{ep} -> namespaces: {', '.join(names[:15])}")
+        elif svc == "etcd" and isinstance(data, dict) and "header" in data and "error" not in data:
+            h.add("etcd: lectura de claves sin autenticación", f"{ep} -> {data.get('count', 0)} clave(s)")
+        elif svc == "couchdb" and isinstance(data, list):
+            h.add("CouchDB: bases accesibles sin autenticación", f"{ep} -> {', '.join(map(str, data[:15]))}")
+        elif svc == "consul" and isinstance(data, dict) and data:
+            h.add("Consul: catálogo accesible sin token", f"{ep} -> servicios: {', '.join(list(data)[:15])}")
+        elif svc == "memcached" and re.search(r"(?m)^STAT version", text):
+            h.add("Memcached sin autenticación", ep)
+    # --- pruebas de modules/03c_otros.sh que ya dejaban evidencia ---
+    if re.search(r"(?m)^redis_version:", rd(D(od, "redis.txt"))):
+        h.add("Redis sin autenticación", f"{ip}:6379")
+    mods = [ln.split()[0] for ln in rl(D(od, "rsync_modules.txt"))
+            if not re.match(r"(@|rsync[: ]|.*error)", ln, re.I)]
+    if mods:
+        h.add("rsync: módulos expuestos", f"{ip}:873 -> {', '.join(mods)}")
+    exports = [ln for ln in rl(D(od, "nfs_showmount.txt")) if ln.startswith("/")]
+    if exports:
+        h.add("NFS: exports visibles", f"{ip} -> {' | '.join(exports)}")
+    if "== " in rd(D(od, "nfs_montaje.txt")):
+        h.add("NFS: export montable sin autenticación", f"{ip} (ver otros/nfs_montaje.txt)")
+    ne = re.search(r"(?m)^# numEntries: (\d+)", rd(D(od, "ldap_anon.txt")))
+    if ne and int(ne.group(1)) > 0:
+        h.add("LDAP: lectura anónima del directorio", f"{ip} -> {ne.group(1)} entrada(s)")
 
 
 def _tls(h, ip, sd, now):
@@ -168,6 +248,7 @@ def resumen(out, mark=DEFAULT_MARK):
             continue
         _nse(h, ip, sd)
         _extras(h, ip, sd)
+        _noauth(h, ip, sd)
         _tls(h, ip, sd, now)
     web = web_rows(out, mark)
     _web(h, web)
