@@ -49,7 +49,7 @@ TOMCAT_CREDS=(
 SNMP_COMMUNITIES=(public private manager community snmp admin cisco monitor)
 SMTP_USERS=(root admin administrator test user info postmaster mail webmaster guest backup oracle)
 WEB_PARAMS=(id page file path dir cmd exec q query search s keyword name user
-            action do view item cat category product lang debug test url redirect next return token key)
+            action "do" view item cat category product lang debug test url redirect next return token key)
 
 # ------------------------- Tiempos maximos (segundos) ------------------------
 T_SVC=1200; T_GOBUSTER=900; T_KATANA=300; T_WHATWEB=180
