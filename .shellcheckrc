@@ -1,0 +1,7 @@
+# enum_alcance.sh carga lib/ y modules/ en tiempo de ejecucion (source "$_f"),
+# asi que shellcheck analiza cada archivo por separado y no ve que las variables
+# definidas en uno se usan en otro.
+#   SC2034: "variable sin usar" (se usa en otro archivo, a menudo en (( ... )) sin $).
+#   SC2153: "posible errata" (RATE se asigna en lib/cli.sh, no en tools.sh).
+disable=SC2034,SC2153
+external-sources=true

@@ -1,0 +1,8 @@
+# Reglas fijadas para que el resultado no cambie con la version de ruff.
+target-version = "py39"
+line-length = 120
+
+[lint]
+select = ["E", "F", "W", "B", "UP"]
+# El HTML y los f-strings de report/ usan lineas largas a proposito.
+ignore = ["E501"]
