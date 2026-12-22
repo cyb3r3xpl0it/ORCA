@@ -142,6 +142,14 @@ _detect_service_tools() {
   if   have crackmapexec; then SMBTOOL=crackmapexec
   elif have nxc;          then SMBTOOL=nxc; fi
 
+  KERBRUTE=""
+  have kerbrute && KERBRUTE=kerbrute
+  GETNPUSERS=""
+  for _g in impacket-GetNPUsers GetNPUsers.py GetNPUsers; do
+    have "$_g" && { GETNPUSERS=$_g; break; }
+  done
+  unset _g
+
   BRUTE=""
   if   have hydra;  then BRUTE=hydra
   elif have medusa; then BRUTE=medusa; fi

@@ -170,6 +170,42 @@ class ServiciosExistentesTests(Base):
         self.assertEqual(self.hallazgos(), {})
 
 
+class AdTests(Base):
+    def test_kerbrute_usuarios_validos(self):
+        self.put("ad_kerbrute.txt",
+                 "2026/12/22 Using KDC(s):\n"
+                 "[+] VALID USERNAME:\t administrator@corp.local\n"
+                 "[+] VALID USERNAME:\t svc_backup@corp.local\n"
+                 "Done! Tested 14 usernames\n")
+        self.assertEqual(self.hallazgos()["AD: usuarios válidos por Kerberos (kerbrute)"],
+                         ["10.0.0.5 -> 2: administrator, svc_backup"])
+
+    def test_kerbrute_sin_validos(self):
+        self.put("ad_kerbrute.txt", "Done! Tested 14 usernames\n")
+        self.assertEqual(self.hallazgos(), {})
+
+    def test_kerbrute_usuario_sin_dominio(self):
+        self.put("ad_kerbrute.txt", "[+] VALID USERNAME: guest\n")
+        self.assertEqual(self.hallazgos()["AD: usuarios válidos por Kerberos (kerbrute)"], ["10.0.0.5 -> 1: guest"])
+
+    def test_asrep_roasteables(self):
+        self.put("ad_asrep_hashes.txt",
+                 "$krb5asrep$23$svc_admin@CORP.LOCAL:a1b2$deadbeef...\n"
+                 "$krb5asrep$23$helpdesk@CORP.LOCAL:c3d4$cafe...\n")
+        self.assertEqual(self.hallazgos()["AD: cuentas AS-REP roasteables (sin preauth, hash crackeable)"],
+                         ["10.0.0.5 -> helpdesk, svc_admin"])
+
+    def test_asrep_vacio(self):
+        self.put("ad_asrep_hashes.txt", "")
+        self.assertEqual(self.hallazgos(), {})
+
+    def test_asrep_deduplica(self):
+        self.put("ad_asrep_hashes.txt",
+                 "$krb5asrep$23$admin@CORP.LOCAL:aa$bb\n$krb5asrep$23$admin@CORP.LOCAL:cc$dd\n")
+        self.assertEqual(self.hallazgos()["AD: cuentas AS-REP roasteables (sin preauth, hash crackeable)"],
+                         ["10.0.0.5 -> admin"])
+
+
 class NseTests(Base):
     def nmap(self, text):
         self.put("nmap_tcp_svc.nmap", text, sub="")

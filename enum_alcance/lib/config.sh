@@ -48,6 +48,10 @@ TOMCAT_CREDS=(
 # Comunidades SNMP, usuarios SMTP y parametros web a probar
 SNMP_COMMUNITIES=(public private manager community snmp admin cisco monitor)
 SMTP_USERS=(root admin administrator test user info postmaster mail webmaster guest backup oracle)
+# Semilla de usuarios AD para validar por Kerberos (kerbrute/AS-REP). Se amplia con
+# los usuarios ya descubiertos en la etapa 1 (rpcclient/enum4linux/ldapdomaindump).
+AD_USERS_SEED=(administrator admin guest krbtgt svc-admin svc_backup backup sqladmin
+               sql_svc web_svc helpdesk soporte test adm)
 WEB_PARAMS=(id page file path dir cmd exec q query search s keyword name user
             action "do" view item cat category product lang debug test url redirect next return token key)
 

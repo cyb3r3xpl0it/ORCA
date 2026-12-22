@@ -70,7 +70,8 @@ Estructura de la carpeta de resultados (lista para empaquetar y enviar):
                           (host -> IPs), hostnames_fuera_rango.txt, origen y config.
   01_descubrimiento/      Ping, TCP sweep, no_alcanzables y matriz_descubrimiento.(csv|html)
   02_puertos/<ip>/        Puertos TCP/UDP (masscan/rustscan/naabu/nmap).
-  03_servicios/<ip>/      nmap -sV/-sC/NSE, tls/, otros/ (SMB,LDAP,SNMP,DNS,NFS,Oracle/TNS...),
+  03_servicios/<ip>/      nmap -sV/-sC/NSE, tls/, otros/ (SMB,LDAP,SNMP,DNS,NFS,Oracle/TNS,
+                          AD/Kerberos, servicios sin autenticacion...),
                           brute/ (hydra/medusa), vuln/ (nmap vuln + searchsploit).
   04_web/<host_port>/     headers, body, gobuster, ffuf, katana, shcheck, whatweb,
                           wafw00f, captura/, credenciales.txt. Web_discovery.(csv|html).

@@ -85,6 +85,8 @@ CATALOGO=(
   "O|nxc crackmapexec|netexec crackmapexec|"
   "O|ldapsearch|ldap-utils|"
   "O|ldapdomaindump|python3-ldapdomaindump|pipx:ldapdomaindump"
+  "O|kerbrute|kerbrute|go:github.com/ropnop/kerbrute@latest"
+  "O|impacket-GetNPUsers GetNPUsers.py|python3-impacket impacket-scripts|pipx:impacket"
   # --- otros servicios ---
   "O|onesixtyone|onesixtyone|"
   "O|snmpwalk|snmp|"

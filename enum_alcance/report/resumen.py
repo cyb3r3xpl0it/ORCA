@@ -165,6 +165,19 @@ def _noauth(h, ip, sd):
     ne = re.search(r"(?m)^# numEntries: (\d+)", rd(D(od, "ldap_anon.txt")))
     if ne and int(ne.group(1)) > 0:
         h.add("LDAP: lectura anónima del directorio", f"{ip} -> {ne.group(1)} entrada(s)")
+    _ad(h, ip, od)
+
+
+def _ad(h, ip, od):
+    """Active Directory / Kerberos (fase 3c: otros/ad_*)."""
+    users = sorted(set(re.findall(r"(?mi)VALID USERNAME:\s*(\S+?)(?:@\S+)?\s*$", rd(D(od, "ad_kerbrute.txt")))))
+    if users:
+        h.add("AD: usuarios válidos por Kerberos (kerbrute)",
+              f"{ip} -> {len(users)}: {', '.join(users[:20])}" + (" ..." if len(users) > 20 else ""))
+    roast = sorted(set(re.findall(r"\$krb5asrep\$\d+\$([^@:]+)@", rd(D(od, "ad_asrep_hashes.txt")))))
+    if roast:
+        h.add("AD: cuentas AS-REP roasteables (sin preauth, hash crackeable)",
+              f"{ip} -> {', '.join(roast[:20])}" + (" ..." if len(roast) > 20 else ""))
 
 
 def _tls(h, ip, sd, now):
