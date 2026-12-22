@@ -1,0 +1,52 @@
+name: docker
+
+# Solo cuando cambia algo que afecta a la imagen. Se construye con -m (solo
+# herramientas obligatorias) para comprobar el Dockerfile sin bajar varios GB.
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - enum_alcance/**
+      - .github/workflows/docker.yml
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - enum_alcance/**
+      - .github/workflows/docker.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build + prueba de humo (sin push)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build (solo obligatorias)
+        run: docker build --build-arg INSTALL_FLAGS=-m -t orca:ci .
+
+      - name: La ayuda arranca
+        run: docker run --rm orca:ci | grep -q 'Uso:'
+
+      - name: Las obligatorias estan instaladas
+        run: docker run --rm --entrypoint /opt/orca/enum_alcance/instalar_herramientas.sh orca:ci -c -m
+
+      - name: Sin datos de clientes ni tests en la imagen
+        run: |
+          docker run --rm --entrypoint bash orca:ci -c '
+            cd /opt/orca/enum_alcance
+            test ! -e tests
+            ! find . -name "alcance*.txt" ! -name alcance.ejemplo.txt | grep .
+          '
