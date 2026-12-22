@@ -1,0 +1,15 @@
+# Lista blanca: al contexto de build solo entra el codigo de enum_alcance.
+# Asi nunca se cuelan en la imagen alcances reales ni resultados de clientes.
+*
+!enum_alcance/
+enum_alcance/tests/
+enum_alcance/**/alcance*.txt
+!enum_alcance/alcance.ejemplo.txt
+enum_alcance/**/enum_resultados*/
+enum_alcance/**/recon_salida*/
+enum_alcance/**/*_anterior_*/
+enum_alcance/**/*.gnmap
+enum_alcance/**/*.nmap
+**/__pycache__/
+**/*.py[cod]
+**/*:Zone.Identifier

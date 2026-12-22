@@ -47,6 +47,30 @@ fases y cómo añadir pruebas en [`enum_alcance/README.md`](enum_alcance/README.
 > La carpeta de resultados contiene evidencia y posibles credenciales del cliente: está excluida
 > en `.gitignore`; no la subas al repositorio.
 
+## Docker
+
+Imagen basada en Kali con todas las herramientas ya instaladas (las mismas que
+`instalar_herramientas.sh`), sin depender de la distro del equipo:
+
+```bash
+docker build -t orca .                               # completa (varios GB: wordlists, nuclei...)
+docker build -t orca --build-arg INSTALL_FLAGS=-m .  # solo las obligatorias, para probar
+
+# Desde la carpeta que contiene alcance.txt; los resultados quedan en ./recon_salida
+docker run --rm -it --network host \
+  --cap-drop ALL --cap-add NET_RAW --cap-add NET_ADMIN \
+  --security-opt no-new-privileges \
+  -v "$PWD":/work \
+  orca -t alcance.txt -o recon_salida -m nuevo
+```
+
+- `--network host` es necesario para alcanzar la red objetivo tal como la ve el equipo
+  (en Linux nativo; con Docker Desktop en Windows/macOS la red del contenedor es la de la VM).
+- Dentro del contenedor se ejecuta como root porque la herramienta lo exige (sockets raw
+  para masscan y `nmap -sS/-sU/-O`); las opciones de arriba le quitan el resto de privilegios.
+- Los archivos de resultados quedan con dueño root en el host: `sudo chown -R "$USER" recon_salida`.
+- Las plantillas de nuclei son las del momento del build: reconstruye la imagen para actualizarlas.
+
 ## Licencia
 
 MIT. Ver [LICENSE](LICENSE).
