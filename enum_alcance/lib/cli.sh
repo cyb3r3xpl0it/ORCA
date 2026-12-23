@@ -28,6 +28,8 @@ Uso: sudo $0 -t <alcance.txt> [opciones]
   -W        NO ejecutar nmap --script vuln ni searchsploit
   -X        NO ejecutar nuclei (escaner de vulnerabilidades por plantillas)
   -D DOM    Dominio base para fuzzing de vhosts (Host:) y transferencia de zona
+  -P        Buscar subdominios en fuentes publicas (crt.sh, subfinder). Envia los
+            dominios a terceros y NO amplia el alcance: solo lista candidatos
   -h        Ayuda
 EOF
   exit "${1:-1}"
@@ -38,7 +40,7 @@ _is_uint() { [[ $1 =~ ^[0-9]+$ ]] && (( $1 > 0 )); }
 parse_args() {
   local opt
   OPTIND=1
-  while getopts "t:o:m:r:j:J:e:u:w:D:AHUNSICBWXh" opt; do
+  while getopts "t:o:m:r:j:J:e:u:w:D:AHUNSICBWXPh" opt; do
     case $opt in
       t) TARGETS=$OPTARG ;;   o) OUT=$OPTARG ;;      m) MODE=$OPTARG ;;
       r) RATE=$OPTARG ;;      j) JOBS=$OPTARG ;;     J) WEBJOBS=$OPTARG ;;
@@ -48,6 +50,7 @@ parse_args() {
       U) NO_UDP=1 ;;          N) DO_NIKTO=1 ;;
       S) DO_TESTSSL=1 ;;      I) INTERACTSH=1 ;;     C) NO_CREDS=1 ;;
       B) NO_BRUTE=1 ;;        W) NO_VULN=1 ;;        X) NO_NUCLEI=1 ;;
+      P) DO_PASSIVE=1 ;;
       h) usage 0 ;;
       *) usage 1 ;;
     esac

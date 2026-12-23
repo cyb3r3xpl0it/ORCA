@@ -206,6 +206,103 @@ class AdTests(Base):
                          ["10.0.0.5 -> admin"])
 
 
+class PoliticaTests(Base):
+    CAT_LON = "AD: longitud mínima de contraseña baja"
+    CAT_LOCK = "AD: sin bloqueo de cuenta por intentos fallidos"
+    CAT_CPX = "AD: complejidad de contraseña desactivada"
+
+    def test_rpcclient_debil(self):
+        self.put("rpcclient_null.txt", "min_password_length: 5\npassword_properties: 0x00000000\n")
+        cat = self.hallazgos()
+        self.assertEqual(cat[self.CAT_LON], ["10.0.0.5 -> 5 caracteres (recomendado >= 8)"])
+        self.assertEqual(cat[self.CAT_CPX], ["10.0.0.5"])
+
+    def test_rpcclient_fuerte(self):
+        self.put("rpcclient_null.txt", "min_password_length: 14\npassword_properties: 0x00000001\n")
+        self.assertEqual(self.hallazgos(), {})
+
+    def test_nxc(self):
+        self.put("nxc_smb.txt",
+                 "SMB  10.0.0.5  445  DC01  [+] Dumping password info for domain: CORP\n"
+                 "SMB  10.0.0.5  445  DC01  Minimum password length: 7\n"
+                 "SMB  10.0.0.5  445  DC01  Password Complexity Flags: 000000\n"
+                 "SMB  10.0.0.5  445  DC01      Domain Password Complex: 0\n"
+                 "SMB  10.0.0.5  445  DC01  Account Lockout Threshold: None\n")
+        cat = self.hallazgos()
+        self.assertIn(self.CAT_LON, cat)
+        self.assertIn(self.CAT_CPX, cat)
+        self.assertEqual(cat[self.CAT_LOCK], ["10.0.0.5 -> umbral de bloqueo: ninguno"])
+
+    def test_nxc_con_bloqueo(self):
+        self.put("nxc_smb.txt", "SMB  10.0.0.5  445  DC01  Minimum password length: 12\n"
+                                "SMB  10.0.0.5  445  DC01      Domain Password Complex: 1\n"
+                                "SMB  10.0.0.5  445  DC01  Account Lockout Threshold: 5\n")
+        self.assertEqual(self.hallazgos(), {})
+
+    def test_enum4linux_ng(self):
+        self.put("enum4linux-ng.txt", "Domain password information:\n  Minimum password length: 7\n"
+                                      "  Password properties:\n  - DOMAIN_PASSWORD_COMPLEX: false\n"
+                                      "Domain lockout information:\n  Lockout threshold: None\n")
+        self.assertEqual(set(self.hallazgos()), {self.CAT_LON, self.CAT_LOCK, self.CAT_CPX})
+
+    def test_un_hallazgo_por_ip_aunque_varias_fuentes(self):
+        self.put("rpcclient_null.txt", "min_password_length: 5\npassword_properties: 0x00000000\n")
+        self.put("nxc_smb.txt", "SMB 10.0.0.5 445 DC01 Minimum password length: 5\n"
+                                "SMB 10.0.0.5 445 DC01     Domain Password Complex: 0\n")
+        cat = self.hallazgos()
+        self.assertEqual(len(cat[self.CAT_LON]), 1)
+        self.assertEqual(len(cat[self.CAT_CPX]), 1)
+
+
+class WinrmTests(Base):
+    def winrm(self, port, auths, code=401):
+        hdr = "".join(f"WWW-Authenticate: {a}\r\n" for a in auths)
+        self.put(f"winrm_{port}.txt", f"HTTP/1.1 {code} \r\nServer: Microsoft-HTTPAPI/2.0\r\n{hdr}Content-Length: 0\r\n\r\n")
+
+    def test_expuesto_negotiate(self):
+        self.winrm(5985, ["Negotiate", "Kerberos"])
+        self.assertEqual(self.hallazgos(),
+                         {"WinRM expuesto (administración remota)": ["10.0.0.5:5985 -> Kerberos, Negotiate"]})
+
+    def test_basic_sobre_http(self):
+        self.winrm(5985, ["Basic realm=\"WSMAN\"", "Negotiate"])
+        self.assertEqual(self.hallazgos()["WinRM: autenticación Basic sobre HTTP (credenciales en claro)"],
+                         ["10.0.0.5:5985"])
+
+    def test_basic_sobre_https_no_es_en_claro(self):
+        self.winrm(5986, ["Basic", "Negotiate"])
+        cat = self.hallazgos()
+        self.assertIn("WinRM expuesto (administración remota)", cat)
+        self.assertNotIn("WinRM: autenticación Basic sobre HTTP (credenciales en claro)", cat)
+
+    def test_otro_servicio_en_el_puerto(self):
+        self.put("winrm_5985.txt", "HTTP/1.1 404 Not Found\r\nServer: nginx\r\n\r\nnot found")
+        self.assertEqual(self.hallazgos(), {})
+
+    def test_sin_respuesta(self):
+        self.put("winrm_5986.txt", "")
+        self.assertEqual(self.hallazgos(), {})
+
+
+class SubdominiosTests(unittest.TestCase):
+    def setUp(self):
+        self.out = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.out)
+
+    def test_sin_archivo_no_anade_lineas(self):
+        self.assertEqual(resumen._subdominios(self.out), [])
+
+    def test_cuenta_fuera_del_alcance(self):
+        os.makedirs(os.path.join(self.out, "00_alcance"))
+        with open(os.path.join(self.out, "00_alcance", "subdominios_candidatos.txt"), "w", encoding="utf-8") as fh:
+            fh.write("# nombre\tIPs\testado\n"
+                     "dev.corp.test\t203.0.113.9\tFUERA del alcance\n"
+                     "vpn.corp.test\t10.0.0.5\tIP ya en alcance\n"
+                     "old.corp.test\t-\tno resuelve\n")
+        (linea,) = resumen._subdominios(self.out)
+        self.assertIn("-P): 3, FUERA del alcance: 1", linea)
+
+
 class NseTests(Base):
     def nmap(self, text):
         self.put("nmap_tcp_svc.nmap", text, sub="")
@@ -223,6 +320,18 @@ class NseTests(Base):
     def test_mysql_vacio(self):
         self.nmap("3306/tcp open  mysql MySQL 5.5.62\n| mysql-empty-password:\n|_  root account has empty password\n")
         self.assertEqual(self.hallazgos()["MySQL: cuenta sin contraseña"], ["10.0.0.5:3306/tcp -> root"])
+
+    def test_rdp_ntlm_info(self):
+        self.nmap("3389/tcp open  ms-wbt-server Microsoft Terminal Services\n| rdp-ntlm-info:\n"
+                  "|   Target_Name: CORP\n|   DNS_Domain_Name: corp.local\n|   DNS_Computer_Name: dc01.corp.local\n"
+                  "|_  Product_Version: 10.0.17763\n")
+        self.assertEqual(self.hallazgos()["RDP: información NTLM expuesta (dominio/host/versión)"],
+                         ["10.0.0.5:3389/tcp -> DNS_Domain_Name=corp.local, DNS_Computer_Name=dc01.corp.local, "
+                          "Product_Version=10.0.17763"])
+
+    def test_rdp_sin_ntlm_info(self):
+        self.nmap("3389/tcp open  ms-wbt-server Microsoft Terminal Services\n")
+        self.assertEqual(self.hallazgos(), {})
 
     def test_mssql_vacio(self):
         self.nmap("1433/tcp open  ms-sql-s Microsoft SQL Server 2019\n| ms-sql-empty-password:\n"

@@ -54,6 +54,11 @@ def _nse(h, ip, sd):
                 h.add("RDP: NLA no forzado", f"{ip}:{k}")
             if re.search(r"(40|56)-bit RC4:\s*SUCCESS", b):
                 h.add("RDP: cifrado débil", f"{ip}:{k}")
+        if "rdp-ntlm-info" in b:
+            info = re.findall(r"(DNS_Domain_Name|DNS_Computer_Name|Product_Version):\s*(\S+)", b)
+            if info:
+                h.add("RDP: información NTLM expuesta (dominio/host/versión)",
+                      f"{ip}:{k} -> " + ", ".join(f"{n}={v}" for n, v in info))
         if "Anonymous FTP login allowed" in b:
             h.add("FTP anónimo permitido", f"{ip}:{k}")
         if "Recursion appears to be enabled" in b:
@@ -150,6 +155,18 @@ def _noauth(h, ip, sd):
             h.add("Consul: catálogo accesible sin token", f"{ep} -> servicios: {', '.join(list(data)[:15])}")
         elif svc == "memcached" and re.search(r"(?m)^STAT version", text):
             h.add("Memcached sin autenticación", ep)
+    # --- WinRM (modules/03g_acceso_remoto.sh): 401 con los metodos aceptados ---
+    for f in sorted(os.listdir(od)):
+        m = re.match(r"winrm_(\d+)\.txt$", f)
+        if not m:
+            continue
+        text = rd(D(od, f))
+        code, _ = _http_resp(text)
+        methods = sorted(set(re.findall(r"(?mi)^WWW-Authenticate:\s*([A-Za-z-]+)", text)))
+        if code == 401 and methods:
+            h.add("WinRM expuesto (administración remota)", f"{ip}:{m.group(1)} -> {', '.join(methods)}")
+            if m.group(1) == "5985" and "Basic" in methods:
+                h.add("WinRM: autenticación Basic sobre HTTP (credenciales en claro)", f"{ip}:5985")
     # --- pruebas de modules/03c_otros.sh que ya dejaban evidencia ---
     if re.search(r"(?m)^redis_version:", rd(D(od, "redis.txt"))):
         h.add("Redis sin autenticación", f"{ip}:6379")
@@ -166,6 +183,27 @@ def _noauth(h, ip, sd):
     if ne and int(ne.group(1)) > 0:
         h.add("LDAP: lectura anónima del directorio", f"{ip} -> {ne.group(1)} entrada(s)")
     _ad(h, ip, od)
+    _politica(h, ip, od)
+
+
+MIN_LONGITUD = 8  # por debajo se reporta la longitud minima de contrasena
+
+
+def _politica(h, ip, od):
+    """Politica de contrasenas del dominio leida por sesion nula (rpcclient, enum4linux, nxc/cme)."""
+    fuentes = ["rpcclient_null.txt", "enum4linux-ng.txt", "enum4linux.txt", "nxc_smb.txt", "crackmapexec_smb.txt"]
+    t = "\n".join(rd(D(od, f)) for f in fuentes)
+    if not t.strip():
+        return
+    lon = re.search(r"(?i)min(?:imum)?[ _]password[ _]length:\s*(\d+)", t)
+    if lon and int(lon.group(1)) < MIN_LONGITUD:
+        h.add("AD: longitud mínima de contraseña baja", f"{ip} -> {lon.group(1)} caracteres (recomendado >= {MIN_LONGITUD})")
+    if re.search(r"(?i)lockout threshold:\s*(?:none|0)\b", t):
+        h.add("AD: sin bloqueo de cuenta por intentos fallidos", f"{ip} -> umbral de bloqueo: ninguno")
+    props = re.search(r"(?i)password_properties:\s*0x([0-9a-f]+)", t)
+    if (re.search(r"(?i)domain password complex:\s*0\b|DOMAIN_PASSWORD_COMPLEX:\s*false", t)
+            or (props and not int(props.group(1), 16) & 1)):
+        h.add("AD: complejidad de contraseña desactivada", ip)
 
 
 def _ad(h, ip, od):
@@ -249,6 +287,17 @@ def _nuclei(h, out, ips):
     return sev
 
 
+def _subdominios(out):
+    """Linea del resumen sobre 00_alcance/subdominios_candidatos.txt (solo existe con -P)."""
+    p = D(out, "00_alcance", "subdominios_candidatos.txt")
+    if not os.path.isfile(p):
+        return []
+    filas = [ln.split("\t") for ln in rl(p) if not ln.startswith("#")]
+    fuera = sum(1 for f in filas if len(f) > 2 and f[2].startswith("FUERA"))
+    return [f"Subdominios candidatos (fuentes públicas, -P): {len(filas)}, FUERA del alcance: {fuera}"
+            " -> 00_alcance/subdominios_candidatos.txt (NO escaneados: requieren autorización)"]
+
+
 def resumen(out, mark=DEFAULT_MARK):
     ips = rl(D(out, "00_alcance", "ips.txt"))
     noalc = rl(D(out, "01_descubrimiento", "no_alcanzables.txt"))
@@ -270,6 +319,7 @@ def resumen(out, mark=DEFAULT_MARK):
     L = [f"RESUMEN DE ENUMERACION  {datetime.datetime.now():%Y-%m-%d %H:%M}", "=" * 70,
          f"IPs en alcance: {len(ips)}", f"No alcanzadas (ni ping ni TCP sweep): {len(noalc)}"]
     L += [f"   - {x}" for x in noalc]
+    L += _subdominios(out)
     L += [f"Servicios web: {len(web)}", "nuclei por severidad: " + ", ".join(f"{k}={v}" for k, v in sorted(sev.items())), ""]
     order = sorted(h.cat, key=lambda k: (not k.startswith("nuclei [critical"), not k.startswith("nuclei [high"), k))
     C = ["HALLAZGOS CANDIDATOS (requieren validación manual antes de reportar)", "=" * 70]
