@@ -70,6 +70,7 @@ CATALOGO=(
   "O|httpx-toolkit httpx-pd|httpx-toolkit|go:github.com/projectdiscovery/httpx/cmd/httpx@latest"
   "O|nuclei|nuclei|go:github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest"
   "O|nikto|nikto|"
+  "O|subfinder|subfinder|go:github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest"
   "O|wafw00f|wafw00f|pipx:wafw00f"
   "O|gowitness eyewitness|gowitness eyewitness|go:github.com/sensepost/gowitness@latest"
   "O|shcheck.py shcheck|shcheck|pipx:shcheck"

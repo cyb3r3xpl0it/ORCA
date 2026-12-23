@@ -87,9 +87,10 @@ phase_alcance() {
   local d="$OUT/00_alcance"
   _expand_scope "$d/alcance_original.txt" "$d" "$IPS"
   [[ -s $IPS ]] || die "El alcance quedo vacio."
+  (( DO_PASSIVE )) && alcance_subdominios "$d" "$IPS"
   { echo "Fecha: $(date '+%F %T %Z')"; echo "Equipo: $(hostname)"; echo
     ip -br -4 addr 2>/dev/null; echo; ip route 2>/dev/null; } > "$d/origen.txt"
-  { echo "rate=$RATE jobs=$JOBS webjobs=$WEBJOBS udp_top=$UDP_TOP no_udp=$NO_UDP scan_all=$SCAN_ALL iface=$IFACE hosts_fuera_rango=$HOST_OUTSIDE_OK"
+  { echo "rate=$RATE jobs=$JOBS webjobs=$WEBJOBS udp_top=$UDP_TOP no_udp=$NO_UDP scan_all=$SCAN_ALL iface=$IFACE hosts_fuera_rango=$HOST_OUTSIDE_OK subdominios_pasivos=$DO_PASSIVE"
     echo "wordlist=$WORDLIST"; echo "nse_tcp=$NSE_TCP"; echo "nse_udp=$NSE_UDP"; } > "$d/config.txt"
   _write_structure_doc
   ok "Alcance: $(wc -l < "$IPS") IPs -> $IPS"
