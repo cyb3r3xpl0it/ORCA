@@ -270,6 +270,42 @@ def _web(h, web):
             hm.setdefault(hd, []).append(w["URL"])
     for hd, us in sorted(hm.items()):
         h.add("HTTP: encabezados de seguridad ausentes", f"{hd}: {len(us)} URL(s) -> {', '.join(us)}")
+    for w in web:
+        _apis(h, w["URL"], D(w["Carpeta"], "api"))
+
+
+def _api_ruta(f):
+    """doc_v3_api-docs.txt -> /v3/api-docs (aproximado: '_' vuelve a '/')."""
+    return "/" + re.sub(r"^(doc|graphql)_", "", f)[:-4].replace("_", "/")
+
+
+def _apis(h, url, ad):
+    """Documentacion OpenAPI/Swagger y GraphQL (modules/04d_web_apis.sh)."""
+    if not os.path.isdir(ad):
+        return
+    base = url.rstrip("/")
+    for f in sorted(os.listdir(ad)):
+        code, body = _http_resp(rd(D(ad, f)))
+        if code is None or not 200 <= code < 300:
+            continue
+        ruta = base + _api_ruta(f)
+        data = _json(body)
+        if f.startswith("doc_"):
+            if isinstance(data, dict) and ("swagger" in data or "openapi" in data) and isinstance(data.get("paths"), dict):
+                ver = data.get("openapi") or data.get("swagger")
+                h.add("API: documentación OpenAPI/Swagger expuesta",
+                      f"{ruta} -> versión {ver}, {len(data['paths'])} ruta(s)")
+            elif re.search(r"(?m)^(openapi|swagger):\s*['\"]?\d", body) and re.search(r"(?m)^paths:", body):
+                n = len(re.findall(r"(?m)^  /\S*:\s*$", body))
+                h.add("API: documentación OpenAPI/Swagger expuesta", f"{ruta} -> YAML, {n} ruta(s)")
+            elif re.search(r"swagger-ui|SwaggerUIBundle", body):
+                h.add("API: interfaz Swagger UI expuesta", ruta)
+        elif f.startswith("graphql_") and isinstance(data, dict):
+            types = ((data.get("data") or {}).get("__schema") or {}).get("types")
+            if isinstance(types, list) and types:
+                h.add("GraphQL: introspección habilitada", f"{ruta} -> {len(types)} tipo(s) en el esquema")
+            elif "errors" in data or "data" in data:
+                h.add("GraphQL: endpoint detectado (introspección deshabilitada)", ruta)
 
 
 def _nuclei(h, out, ips):
